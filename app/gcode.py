@@ -839,11 +839,13 @@ def build_multi_plate_sequence(
     Job order: plates ascending, each plate runs its own number of prints
     (plate_prints = TOTAL prints per plate, 0/None = skip the plate). Every
     job is followed by that plate's ejection push (including the very last
-    job). The first-print purge/calibration strip runs exactly ONCE for the
-    whole sequence; every later job (including the first print of the next
-    plate) uses its plate's purge-free start (cleaning + leveling kept, wait
-    for print temperature before the first layer). Re-heat targets the NEXT
-    job's bed temp; the nozzle only goes to standby. The native shutdown runs only after the very last job.
+    job). Every job uses its plate's purge-free start (cleaning + leveling
+    kept, no purge line on the plate edge, wait for print temperature before
+    the first layer): a purge line left on the front edge is picked up by
+    the next start's nozzle dab and dropped at the brush (test run
+    2026-12-17), and on later jobs it would print onto an ejected part.
+    Re-heat targets the NEXT job's bed temp; the nozzle only
+    goes to standby. The native shutdown runs only after the very last job.
 
     plate_gcodes:  {plate_index: gcode_text}
     plate_prints:  {plate_index: total_prints}
@@ -893,7 +895,7 @@ def build_multi_plate_sequence(
             if post and eject_enabled:
                 purge_free = build_purge_free_start(exec_block, parse_print_temps(gcode)[1])
                 if purge_free is not None:
-                    body_rest = _strip_native_shutdown(purge_free + post)
+                    body_first = body_rest = _strip_native_shutdown(purge_free + post)
                     purge_free_used = True
                 else:
                     notes.append(
@@ -952,10 +954,7 @@ def build_multi_plate_sequence(
         }
 
     if purge_free_used:
-        notes.append(
-            "Every print after the very first skips the first-print "
-            "purge/calibration strip (would print onto the ejected part)"
-        )
+        notes.append("No print draws a purge line on the plate edge (purge-free start)")
 
     total_jobs = sum(n for _, n in jobs)
     parts = ["".join(pinfo[jobs[0][0]]["header"])]

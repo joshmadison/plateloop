@@ -392,7 +392,7 @@ def test_sequence_multi_plate(client, multi_3mf):
     assert sum(1 for ln in ls if ln.strip() == "; EXECUTABLE_BLOCK_END") == 3
     # native shutdown exactly once (the ejection's 'M140 S0 ; step 8' is not it)
     assert sum(1 for ln in ls if ln.strip().startswith("M140 S0") and "step 8" not in ln) == 1
-    assert gc.count("G0 X128 E10") == 1  # purge strip once
+    assert gc.count("G0 X128 E10") == 0  # default: no purge line on any print
     assert gc.count("auto-ejection (generated)") == 3
     assert "safe_z=35" in gc and "safe_z=59" in gc
     assert "_x3.gcode.3mf" in r.headers.get("content-disposition", "")
@@ -541,3 +541,4 @@ def test_temperature_cooldown_above_print_bed_temp_is_refused(client, tall_3mf):
     )
     assert r.status_code == 422
     assert "heat instead of cool" in r.json()["detail"]
+

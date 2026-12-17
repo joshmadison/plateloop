@@ -172,9 +172,13 @@ before the build.
   (`plate_prints`, 0 = skip),
 - every print (including the very last) is followed by that plate's
   ejection push,
-- the first-print purge line runs **exactly once** for the whole sequence;
-  every later print uses its plate's purge-free start (so the purge never
-  extrudes onto an ejected cold part). Only the sections that extrude onto
+- **no print draws the purge line**: every print, the first one included,
+  uses its plate's purge-free start. A purge line of the first print stays
+  on the front edge, where the next start dabs the nozzle; the hot nozzle
+  picked it up and dropped it at the brush, into the Y mechanics
+  ([test run 2026-12-17](test-runs/2026-12-17-a1-benchy-x2.md)). On later
+  prints it would extrude onto an ejected part. The Bambu start still
+  flushes ~100 mm next to the bed. Only the sections that extrude onto
   the plate are dropped (`nozzle load line`, `extrude cali test` up to the
   next section banner). Nozzle cleaning (`wipe nozzle`), the off-plate flow
   calibration, bed leveling and the textured-PEI offset stay. The dropped

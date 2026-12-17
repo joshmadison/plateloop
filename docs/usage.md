@@ -74,7 +74,7 @@ single-plate `.gcode.3mf` whose gcode runs the plates back to back:
 
 - every plate is printed as often as configured,
 - every print is followed by that plate's ejection push,
-- the first-print purge line runs **once** for the whole sequence,
+- no print draws a purge line on the front edge,
 - nozzle cleaning, homing and leveling still run before every print, and every
   print waits for the print temperature before its first layer,
 - the native shutdown runs only after the very last job.

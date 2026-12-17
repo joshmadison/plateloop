@@ -555,11 +555,11 @@ def test_purge_strip_skipped_in_copies():
         t_lift=5.0, push_z=0.4, cool_temp_bed=45, safety_wait_s=60,
         eject_enabled=True, min_height_mm=0, plate_max_z={1: 30.0},
     )
-    count_purge = sum(1 for ln in new_gc.splitlines() if "G0 X128 E10" in ln)
-    assert count_purge == 1, f"cali purge must appear only in copy 1: found {count_purge}"
+    # no copy draws the purge line, not even copy 1 (test run 2026-12-17)
+    assert "G0 X128 E10" not in new_gc
     count_model = sum(1 for ln in new_gc.splitlines() if ln.strip().startswith("G1 X150 Y150 E3.0"))
     assert count_model == 3, f"model print must be in every copy: found {count_model}"
-    assert any("purge/calibration strip" in n for n in notes)
+    assert any("No print draws a purge line" in n for n in notes)
 
 
 def test_multi_object_per_object_pushes():
@@ -808,8 +808,8 @@ def test_multi_plate_sequence_purge_once_and_order():
     assert starts == ends == 3
     assert sum(1 for ln in ls if ln.strip().startswith("M140 S0")) == 1
     assert new_gc.count("auto-ejection (generated)") == 3
-    # purge/calibration strip exactly ONCE (first job = plate 1)
-    assert sum(1 for ln in ls if "G0 X128 E10" in ln) == 1
+    # no purge line on any job
+    assert sum(1 for ln in ls if "G0 X128 E10" in ln) == 0
     assert "safe_z=35" in new_gc  # plate 1 ejection
     assert "safe_z=59" in new_gc  # plate 2 ejection
     # push targets = per-plate object centers (plate1 100-150, plate2 60-110)
@@ -822,7 +822,7 @@ def test_multi_plate_sequence_purge_once_and_order():
     assert "M109 S230" in new_gc  # plate 2 nozzle temp
     # job markers in order
     assert new_gc.index("(plate 1, print 2 of 2)") < new_gc.index("(plate 2, print 1 of 1)")
-    assert any("purge/calibration strip" in n for n in notes)
+    assert any("No print draws a purge line" in n for n in notes)
 
 
 def test_multi_plate_sequence_skip_plate():
@@ -836,8 +836,8 @@ def test_multi_plate_sequence_skip_plate():
     assert sum(1 for ln in ls if "step 7" in ln) == 2
     assert all("X85" in ln for ln in ls if "step 7" in ln)
     assert "safe_z=59" in new_gc and "safe_z=35" not in new_gc
-    # purge strip still exactly once (plate 2 is the first selected job)
-    assert sum(1 for ln in ls if "G0 X128 E10" in ln) == 1
+    # no purge line, also not for plate 2 as the first selected job
+    assert sum(1 for ln in ls if "G0 X128 E10" in ln) == 0
 
 
 def test_multi_plate_sequence_no_plates():
@@ -964,9 +964,7 @@ def test_a1_purge_free_start_keeps_cleaning_and_leveling():
         {1: _a1_gcode()}, {1: 2}, cool_time_s=300, min_height_mm=0,
         plate_max_z={1: 30.0},
     )
-    first = "\n".join(_job_start(new_gc, 1))
     second = "\n".join(_job_start(new_gc, 2))
-    assert "G0 X128 E8" in first, "copy 1 keeps the purge line"
     assert "G0 X128 E8" not in second and "G0 X128 E10" not in second, "no purge line on prints 2+"
     for kept in (";===== wipe nozzle ====", ";===== brush material wipe nozzle =====",
                  "G28 Z P0 T300", ";===== auto extrude cali start", "G29 A1 ",
@@ -1167,3 +1165,24 @@ def test_bed_temp_zero_does_not_split_the_print():
     first_eject = next(i for i, ln in enumerate(ls) if "auto-ejection (generated)" in ln)
     first_layer = next(i for i, ln in enumerate(ls) if ln.startswith("; CHANGE_LAYER"))
     assert first_layer < first_eject
+
+
+def test_a1_default_no_purge_line_on_any_print():
+    """Default: no print draws the purge line. A purge line of copy 1 stayed on
+    the front edge, the nozzle dab of copy 2's start picked it up and dropped
+    it at the brush (test run 2026-12-17). Copy 1 still gets cleaning,
+    leveling and the wait for the print temperature."""
+    new_gc, notes = build_multi_plate_sequence(
+        {1: _a1_gcode()}, {1: 3}, cool_time_s=300, min_height_mm=0,
+        plate_max_z={1: 30.0},
+    )
+    assert "G0 X128 E8" not in new_gc and "G0 X128 E10" not in new_gc
+    assert any("No print draws a purge line" in n for n in notes)
+    for job in (1, 2, 3):
+        start = "\n".join(_job_start(new_gc, job))
+        for kept in (";===== wipe nozzle ====", "G29 A1 ", "G29.1 Z-0.02"):
+            assert kept in start, f"print {job}: {kept!r} missing"
+        temps = [ln.strip() for ln in _job_start(new_gc, job) if re.match(r"\s*M10[49] S\d+", ln)]
+        assert temps[-1].startswith("M109 S220"), f"print {job}: {temps[-1]!r}"
+    # the first job still opens the executable block
+    assert new_gc.split("; HEADER_BLOCK_END\n", 1)[1].startswith("; EXECUTABLE_BLOCK_START")

@@ -12,7 +12,7 @@ outside the allowed range are outlined in red and block the build.
 | Lift height | `5 mm` | Extra clearance above the tallest object before moving. |
 | Cooldown | `Fixed time` | *Fixed time* waits a set time before every push and can never stall. *Until temperature* waits (`M190`) until the bed reaches the ejection temperature. |
 | Cooldown time | `45 min` | How long the bed cools before every push (fixed-time mode, 1–60 min). |
-| Ejection bed temp | `30 °C` | Temperature to wait for (temperature mode). In fixed-time mode the bed target is lowered to it so the heater stays off. |
+| Ejection bed temp | `30 °C` | Temperature to wait for (temperature mode); must be below the print bed temperature. In fixed-time mode the bed heater is simply switched off (`M140 S0`). |
 | Safety wait | `60 s` | Extra dwell after the cooldown, before the push. |
 | Min height check | `7 mm` | Rejects plates whose lowest part is too short for a clean push. Heights are measured per object from the gcode. `0` disables the check. |
 | Bed temp at print end / room temp | `50 °C` / `20 °C` | Inputs for the cooling curve only; they do not change the gcode. |
