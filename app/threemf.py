@@ -694,11 +694,44 @@ def _trim_slice_info(
     """Keep only the target plate and rewrite its sequence totals.
 
     totals: {"prediction_sec": float, "weight_g": float,
-             "per_filament": {(type, color): {"used_g": float, "used_m": float}}}
-    Per-filament values are matched by (type, color); the legacy scalar keys
-    used_g/used_m still apply to every remaining filament as a fallback.
+             "per_filament": {(type, color): {"used_g": float, "used_m": float}},
+             "plate_prints": {plate_index: prints}}
+    With plate_prints the kept plate lists the filaments of EVERY selected
+    plate (by filament id, usage = per-plate usage x prints) plus their
+    objects: Bambu Studio builds the AMS mapping on send from this list, so
+    a filament used only by a later plate (red parts after black ones) would
+    otherwise be missing and could not be mapped to an AMS slot.
+    Without plate_prints, per-filament values are matched by (type, color);
+    the legacy scalar keys used_g/used_m apply to every remaining filament.
     """
     root = _safe_fromstring(xml_bytes)
+    plate_prints = (totals or {}).get("plate_prints") or {}
+    merged: dict = {}  # filament id -> (template element, used_g, used_m)
+    merged_objects: list = []
+    seen_objects: set = set()
+    for plate in root.findall("plate"):
+        idx_el = plate.find("metadata[@key='index']")
+        pidx = (idx_el.get("value") or "").strip() if idx_el is not None else ""
+        n = plate_prints.get(int(pidx)) if pidx.isdigit() else None
+        if not n:
+            continue
+        for fil in plate.findall("filament"):
+            fid = fil.get("id", "")
+            try:
+                g = float(fil.get("used_g", "0") or 0) * n
+                m = float(fil.get("used_m", "0") or 0) * n
+            except ValueError:
+                g = m = 0.0
+            if fid in merged:
+                tpl, g0, m0 = merged[fid]
+                merged[fid] = (tpl, g0 + g, m0 + m)
+            else:
+                merged[fid] = (fil, g, m)
+        for obj in plate.findall("object"):
+            key = obj.get("identify_id")
+            if key not in seen_objects:
+                seen_objects.add(key)
+                merged_objects.append(obj)
     for plate in list(root.findall("plate")):
         idx = plate.find("metadata[@key='index']")
         if idx is None or (idx.get("value") or "").strip() != str(keep):
@@ -714,6 +747,9 @@ def _trim_slice_info(
         weight = plate.find("metadata[@key='weight']")
         if weight is not None and totals.get("weight_g"):
             weight.set("value", f"{totals['weight_g']:.2f}")
+        if merged:
+            _merge_plate_filaments(plate, merged, merged_objects)
+            continue
         per = totals.get("per_filament") or {}
         for fil in plate.findall("filament"):
             entry = per.get((fil.get("type", ""), fil.get("color", "")))
@@ -731,7 +767,40 @@ def _trim_slice_info(
     return _xml_bytes(root)
 
 
-def _trim_filament_sequence(raw: bytes, keep: int, new_index: int | None = None) -> bytes:
+def _merge_plate_filaments(plate: ET.Element, merged: dict, objects: list) -> None:
+    """Replace the kept plate's <filament>/<object> lists with the union over
+    all selected plates; usage = sum over plates of usage x prints."""
+    children = list(plate)
+    old_fils = [c for c in children if c.tag == "filament"]
+    old_objs = [c for c in children if c.tag == "object"]
+    pos = children.index(old_fils[0]) if old_fils else len(children)
+    for c in old_fils + old_objs:
+        plate.remove(c)
+        if c in children[:pos]:
+            pos -= 1
+    new_children = []
+    for obj in objects:
+        new_children.append(ET.Element("object", dict(obj.attrib)))
+    for fid in sorted(merged, key=lambda k: (not k.isdigit(), int(k) if k.isdigit() else 0, k)):
+        tpl, g, m = merged[fid]
+        el = ET.Element("filament", dict(tpl.attrib))
+        el.set("used_g", f"{g:.2f}")
+        el.set("used_m", f"{m:.2f}")
+        new_children.append(el)
+    for i, el in enumerate(new_children):
+        plate.insert(pos + i, el)
+    # layers may use any of the merged filaments now (0-based ids)
+    ids0 = sorted({int(f) - 1 for f in merged if f.isdigit() and int(f) > 0})
+    for lfl in plate.iter("layer_filament_list"):
+        if ids0:
+            lfl.set("filament_list", " ".join(str(i) for i in ids0))
+
+
+def _trim_filament_sequence(
+    raw: bytes, keep: int, new_index: int | None = None, plates: list | None = None
+) -> bytes:
+    """Keep only the target plate's entry; with plates, its filament
+    'sequence' becomes the order of first use across all selected plates."""
     try:
         data = json.loads(raw.decode("utf-8", "ignore"))
     except Exception:
@@ -739,6 +808,15 @@ def _trim_filament_sequence(raw: bytes, keep: int, new_index: int | None = None)
     if isinstance(data, dict):
         kept = data.get(f"plate_{keep}")
         new_key = f"plate_{new_index if new_index is not None else keep}"
+        if isinstance(kept, dict) and plates:
+            seq: list = []
+            for pidx in plates:
+                entry = data.get(f"plate_{pidx}")
+                for fid in (entry.get("sequence") or []) if isinstance(entry, dict) else []:
+                    if fid not in seq:
+                        seq.append(fid)
+            if seq:
+                kept = {**kept, "sequence": seq}
         data = {new_key: kept} if kept is not None else {}
     return json.dumps(data).encode("utf-8")
 
@@ -811,7 +889,9 @@ def repack_single_plate_3mf(
                         src.read(name), plate_index, slice_totals, new_index))
                     continue
                 if name.endswith("filament_sequence.json"):
-                    dst.writestr(item, _trim_filament_sequence(src.read(name), plate_index, new_index))
+                    dst.writestr(item, _trim_filament_sequence(
+                        src.read(name), plate_index, new_index,
+                        sorted((slice_totals or {}).get("plate_prints") or {})))
                     continue
                 dst.writestr(item, src.read(name))
             if target_md5 not in names:

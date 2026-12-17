@@ -129,7 +129,7 @@ SLICE_INFO_TWO_PLATES = """<?xml version="1.0" encoding="UTF-8"?>
     <metadata key="prediction" value="5740"/>
     <metadata key="weight" value="42.92"/>
     <object identify_id="22" name="Plate2.stl" />
-    <filament id="1" type="PETG" color="#1A1A1A" used_m="14.39" used_g="42.92"/>
+    <filament id="2" type="PETG" color="#1A1A1A" used_m="14.39" used_g="42.92"/>
   </plate>
 </config>
 """

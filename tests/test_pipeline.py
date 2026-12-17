@@ -1186,3 +1186,19 @@ def test_a1_default_no_purge_line_on_any_print():
         assert temps[-1].startswith("M109 S220"), f"print {job}: {temps[-1]!r}"
     # the first job still opens the executable block
     assert new_gc.split("; HEADER_BLOCK_END\n", 1)[1].startswith("; EXECUTABLE_BLOCK_START")
+
+
+def test_filament_sequence_follows_the_job_order():
+    """Pokeball file: plate 1 black (filament 1), plate 2 filament 3, plate 3
+    filament 2 - the kept plate's sequence lists all of them in job order."""
+    from app.threemf import _trim_filament_sequence
+
+    raw = json.dumps({
+        "plate_1": {"nozzle_sequence": [0], "optimal_assignment": [0, 0, 0], "sequence": [1]},
+        "plate_2": {"nozzle_sequence": [0], "optimal_assignment": [0, 0, 0], "sequence": [3]},
+        "plate_3": {"nozzle_sequence": [0], "optimal_assignment": [0, 0, 0], "sequence": [2]},
+        "plate_4": {"nozzle_sequence": [0], "optimal_assignment": [0, 0, 0], "sequence": [1]},
+    }).encode()
+    out = json.loads(_trim_filament_sequence(raw, 1, 1, [1, 2, 3, 4]))
+    assert out == {"plate_1": {"nozzle_sequence": [0], "optimal_assignment": [0, 0, 0],
+                               "sequence": [1, 3, 2]}}

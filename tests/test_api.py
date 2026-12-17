@@ -4,6 +4,7 @@ Uses V2 ejection params: t_lift, push_z, cool_temp_bed, safety_wait_s.
 """
 import io
 import json
+import re
 import sys
 import zipfile
 
@@ -542,3 +543,30 @@ def test_temperature_cooldown_above_print_bed_temp_is_refused(client, tall_3mf):
     assert r.status_code == 422
     assert "heat instead of cool" in r.json()["detail"]
 
+
+
+def test_sequence_lists_filaments_of_all_selected_plates(client, multi_3mf):
+    """Plate 1 = PLA (filament 1), plate 2 = PETG (filament 2): the single
+    output plate must list BOTH filaments, or Bambu Studio cannot map the
+    second one to an AMS slot on send (everything shows in plate 1's color)."""
+    r = client.post(
+        "/api/sequence",
+        files={"file": ("m.gcode.3mf", multi_3mf, "application/octet-stream")},
+        data={"plate_prints": '{"1": 2, "2": 1}', "min_height_mm": "7"},
+    )
+    assert r.status_code == 200, r.text
+    with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+        si = zf.read("Metadata/slice_info.config").decode()
+    assert si.count("<plate>") == 1
+    assert re.search(r'<filament id="1" type="PLA"[^>]*used_m="22.50" used_g="67.10"', si), si
+    assert re.search(r'<filament id="2" type="PETG"[^>]*used_m="14.39" used_g="42.92"', si), si
+    assert 'identify_id="11"' in si and 'identify_id="22"' in si
+    # a skipped plate contributes nothing
+    r = client.post(
+        "/api/sequence",
+        files={"file": ("m.gcode.3mf", multi_3mf, "application/octet-stream")},
+        data={"plate_prints": '{"1": 0, "2": 2}', "min_height_mm": "0"},
+    )
+    with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+        si = zf.read("Metadata/slice_info.config").decode()
+    assert 'type="PLA"' not in si and 'used_g="85.84"' in si

@@ -777,7 +777,8 @@ async def api_sequence(
         io.BytesIO(data),
         new_gcode,
         keep_plate,
-        {"prediction_sec": total_prediction, "weight_g": total_weight, "per_filament": per_filament},
+        {"prediction_sec": total_prediction, "weight_g": total_weight,
+         "per_filament": per_filament, "plate_prints": dict(active)},
     )
     payload = out_buf.getvalue()
 
